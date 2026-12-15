@@ -15,9 +15,9 @@ layout: default
 
 **Estilo arquitectónico elegido:** Arquitectura en capas (presentación, negocio y acceso a datos) dentro de un esquema cliente-servidor, donde el navegador y el servidor se comunican mediante una API REST.
 
-**Diagrama de arquitectura:**
+**Diagrama de arquitectura:** 
 
-`[Insertar imagen: diagramas/arquitectura.png]`
+![Diagrama de arquitectura de ChipeSoft](../diagramas/arquitectura.png)
 
 **Justificación:** Para entender cómo se reparte el trabajo dentro del sistema, esta es la función de cada capa:
 

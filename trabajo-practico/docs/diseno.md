@@ -68,9 +68,60 @@ Los requisitos no funcionales del Análisis también se tradujeron en decisiones
 
 ## 2. Diagrama de clases de diseño
 
-`[Insertar imagen: diagramas/clases-diseno.png]`
+### 2.1 Clases del modelo (entidades)
 
-[Breve descripción de las clases principales, sus responsabilidades y relaciones. Indicar patrones de diseño aplicados dentro de este modelo, si corresponde.]
+![Diagrama de clases de diseño: modelo](../diagramas/clases-diseno.png)
+
+Este diagrama parte del modelo de dominio de la fase de Análisis y le suma lo que hace falta para programarlo: tipos de datos, visibilidad, métodos y composiciones. En palabras simples, así es como el negocio de la chipería queda representado dentro del sistema:
+
+- **`Usuario`** es cada persona que entra al sistema. Su rol decide qué pantallas puede ver: el cajero no entra a los reportes y la dueña no registra ventas. Es quien abre las cajas y registra horneadas, salidas de canasteros y pedidos.
+- **`Caja`** es el turno de trabajo del cajero, desde que lo abre con un monto inicial hasta que lo cierra. Sabe calcular cuánto efectivo debería haber en el cajón (`efectivoEsperado()`, RN-09): lo que había al empezar, más las ventas en efectivo, más lo que rindieron los canasteros. Al cerrarse deja un `ArqueoCaja` con lo que se contó y la diferencia.
+- **`Venta` y `DetalleVenta`** son cada compra del mostrador y sus líneas (por ejemplo, 3 chipas almidón y 2 mbejú). Forman una composición: una línea no existe sin su venta. Cada línea guarda el precio del momento, de modo que si más adelante cambia el precio de un producto, las ventas anteriores no se alteran.
+- **`Producto`** es cada tipo de chipa, con su precio y su stock. Es el que se encarga de que el stock nunca quede en negativo (RN-02), mediante `descontarStock` y `aumentarStock`.
+- **`Horneada`** es cada tanda que sale del horno: qué producto, cuántas unidades y quién la registró.
+- **`SalidaCanastero` y `DetalleSalida`** guardan lo que se lleva cada canastero por la mañana y lo que devuelve por la tarde. La salida sabe calcular cuánto dinero debe entregar el canastero (`calcularMontoARendir()`, RN-07) y se vincula a la caja que recibe ese dinero cuando rinde (RN-13).
+- **`Pedido` y `DetallePedido`** son las reservas para eventos con su seña; `saldoPendiente()` indica cuánto falta cobrar.
+
+Los montos de dinero se manejan como `long` porque el guaraní no usa decimales.
+
+**Enumeraciones:**
+
+| Enumeración | Valores |
+|---|---|
+| `Rol` | `CAJERO`, `PRODUCCION` (Maestro Chipero), `DUENO` |
+| `EstadoCaja` | `ABIERTA`, `CERRADA` |
+| `FormaPago` | `EFECTIVO`, `TARJETA`, `TRANSFERENCIA` |
+| `EstadoSalida` | `PENDIENTE`, `LIQUIDADA` |
+| `EstadoPedido` | `CONFIRMADO` |
+
+### 2.2 Clases de control, servicio y acceso a datos
+
+![Diagrama de clases de diseño: controladores, servicios y repositorios](../diagramas/clases-servicios.png)
+
+Detrás de cada pantalla hay tres piezas que se reparten el trabajo: un controlador que recibe lo que el usuario hizo, un servicio que decide si eso se puede hacer y un repositorio que lo guarda. Los servicios no trabajan del todo solos: `StockService` (el caso de uso incluido CU-10) lo usan la venta, la horneada y la salida y rendición de canasteros, porque todas mueven el stock; y `CajaService` lo usan la venta y la rendición, porque ambas necesitan que haya una caja abierta.
+
+La forma de pago se resuelve con una estrategia (`PagoStrategy`), porque cobrar en efectivo y cobrar con tarjeta o transferencia no se valida igual: `PagoEfectivo` comprueba que el monto recibido cubra el total y calcula el vuelto (RN-03), mientras que `PagoElectronico` exige anotar el número de comprobante y no calcula vuelto (CU-11).
+
+La siguiente tabla es el acuerdo entre el Frontend y el Backend: qué se le puede pedir al servidor y quién puede hacerlo.
+
+**Endpoints principales de la API REST:**
+
+| Método y ruta | Rol que puede usarlo | Caso de uso |
+|---|---|---|
+| `POST /api/auth/login` · `POST /api/auth/logout` | Todos | CU-01 |
+| `POST /api/cajas/abrir` | Cajero | CU-02 |
+| `GET /api/cajas/actual` | Cajero | CU-04 (estado de la caja y efectivo esperado) |
+| `POST /api/cajas/cerrar` | Cajero | CU-04 |
+| `GET /api/productos` · `GET /api/productos/poco-stock` | Cajero, Maestro Chipero | CU-03, CU-05 |
+| `POST /api/ventas` · `GET /api/ventas/ultimas` | Cajero | CU-03, CU-11 |
+| `POST /api/horneadas` · `GET /api/horneadas/hoy` | Maestro Chipero | CU-05 |
+| `GET /api/canasteros` | Cajero | CU-06, CU-07 |
+| `POST /api/canasteros/{id}/salidas` | Cajero | CU-06 |
+| `POST /api/canasteros/salidas/{id}/rendicion` | Cajero | CU-07 |
+| `POST /api/pedidos` · `GET /api/pedidos` | Cajero | CU-08 |
+| `GET /api/reportes/ingresos?modo=dia\|semana` · `/ranking` · `/origen` | Dueño | CU-09 |
+
+Cuando algo no se puede hacer, el servidor lo dice con claridad: si se rompe una regla del negocio responde `409 Conflict` con un mensaje en español listo para mostrarse al empleado; si los datos vienen mal formados, `400 Bad Request`; si falta iniciar sesión, `401`; y si el rol no tiene permiso, `403`.
 
 ---
 
@@ -359,12 +410,18 @@ La apertura de caja (CU-02) se hace desde un diálogo que se abre en la barra su
 
 ## 7. Diagrama de despliegue
 
-`[Insertar imagen: diagramas/despliegue.png]`
+![Diagrama de despliegue de ChipeSoft](../diagramas/despliegue.png)
 
-[Descripción de la infraestructura: servidores, servicios, dispositivos cliente y cómo se conectan.]
+Pensando en la realidad de la chipería, el sistema se instala en el propio local y no depende de servicios en la nube:
+
+- **Servidor de la chipería:** una PC dedicada (puede ser la misma del mostrador) con Windows o Linux. Ejecuta dos procesos: la aplicación `chipesoft.jar` (Spring Boot sobre Java 21, que sirve la API REST y los archivos del frontend) y PostgreSQL 16. Ambos se registran como servicios del sistema operativo para que arranquen solos al encender el equipo y se reinicien ante un fallo (RNF-07).
+- **Equipos cliente:** la PC del mostrador (Cajero), un equipo en la cocina (Maestro Chipero) y el equipo del dueño. Solo necesitan un navegador web actualizado; no se instala nada más. Se conectan por la red local de la chipería a `http://<IP-del-servidor>:8080`, hasta 3 al mismo tiempo (RNF-01).
+- **Comunicación:** navegador y aplicación usan HTTP en el puerto 8080 (JSON); la aplicación y la base de datos usan JDBC en el puerto 5432, y PostgreSQL solo acepta conexiones desde el propio servidor (`localhost`).
+- **Red:** el puerto 8080 se abre únicamente dentro de la red local. Los canasteros no usan el sistema: sus movimientos los registra el Cajero.
+
+Requisitos orientativos del servidor: procesador de 2 núcleos o más, 4 GB de RAM y 20 GB de disco libres.
 
 ---
-
 ## 8. Plan de pruebas
 
 | Tipo de prueba | Alcance | Criterio de éxito |

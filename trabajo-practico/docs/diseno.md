@@ -127,8 +127,12 @@ Los requisitos no funcionales del Análisis también se tradujeron en decisiones
 
 | Patrón | Dónde se aplica | Por qué |
 |---|---|---|
-| [ej. MVC] | [módulo o capa] | [beneficio que aporta] |
-| [ej. Repository] | [módulo o capa] | [beneficio que aporta] |
+| MVC (Modelo-Vista-Controlador) | Backend: `modelo` (entidades), `controlador` (controladores REST); Vista: el frontend en el navegador | Separa los datos, la lógica de entrada y la presentación, de modo que Frontend y Backend avanzan en paralelo. |
+| Service Layer (capa de servicios) | Paquete `servicio` | Reúne las reglas de negocio y las transacciones en un solo lugar, independiente de la API y de la base de datos. |
+| Repository | Paquete `repositorio` (Spring Data JPA) | Oculta el acceso a PostgreSQL detrás de interfaces; los servicios se pueden probar con repositorios simulados. |
+| DTO (Data Transfer Object) | Paquete `dto` | La API no expone las entidades: evita enviar datos de más (como `password_hash`) y permite cambiar la base sin romper el frontend. |
+| Strategy | `PagoStrategy` con `PagoEfectivo` y `PagoElectronico` | Cada forma de pago valida y calcula distinto (RN-03, CU-11); agregar otra forma de pago no obliga a modificar `VentaService`. |
+| Inyección de dependencias (IoC) | Todo el backend, mediante Spring | Cada clase recibe lo que necesita ya construido, lo que reduce el acoplamiento y facilita las pruebas unitarias. |
 
 ---
 

@@ -1,10 +1,3 @@
----
-title: "Diseño"
-layout: default
----
-
-[← Volver al inicio](../../index.md)
-
 # Entrega 3 · Diseño
 
 > *Cómo se construirá el sistema: arquitectura y detalle técnico.*
@@ -252,5 +245,3 @@ La apertura de caja (CU-02) se hace desde un diálogo que se abre en la barra su
 | Otras herramientas | [ej. control de versiones, CI/CD, hosting] | [justificación] |
 
 ---
-
-[← Anterior: Análisis](analisis.md)

@@ -13,13 +13,21 @@ layout: default
 
 ## 1. Arquitectura del sistema
 
-**Estilo arquitectónico elegido:** [ej. Arquitectura en capas / Cliente-servidor / Microservicios]
+**Estilo arquitectónico elegido:** Arquitectura en capas (presentación, negocio y acceso a datos) dentro de un esquema cliente-servidor, donde el navegador y el servidor se comunican mediante una API REST.
 
 **Diagrama de arquitectura:**
 
 `[Insertar imagen: diagramas/arquitectura.png]`
 
-**Justificación:** [por qué se eligió este estilo para este proyecto]
+**Justificación:** Para entender cómo se reparte el trabajo dentro del sistema, esta es la función de cada capa:
+
+| Capa | Qué contiene | Qué hace |
+|---|---|---|
+| Cliente (navegador) | Vistas HTML5 + CSS (Bootstrap 5) y lógica de interfaz en JavaScript | Muestra las pantallas, valida lo básico (campos vacíos, números) y llama a la API con `fetch`. No contiene reglas de negocio. |
+| Presentación (API REST) | Controladores `@RestController`, DTO y configuración de seguridad | Recibe las peticiones HTTP, verifica la sesión y el rol, convierte JSON a DTO y responde con el código HTTP que corresponde. |
+| Negocio | Servicios `@Service` | Aplica las reglas de negocio (RN-01 a RN-13), coordina varias entidades y define las transacciones. |
+| Acceso a datos | Repositorios Spring Data JPA | Guarda y consulta las entidades en PostgreSQL. No contiene lógica de negocio. |
+| Modelo de dominio | Entidades JPA | Representan los datos del negocio y los cálculos que dependen de un solo objeto (subtotal, monto a rendir, efectivo esperado). Las usan las tres capas del servidor. |
 
 ---
 

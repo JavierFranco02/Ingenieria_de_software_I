@@ -15,11 +15,11 @@ layout: default
 
 **Estilo arquitectónico elegido:** Arquitectura en capas (presentación, negocio y acceso a datos) dentro de un esquema cliente-servidor, donde el navegador y el servidor se comunican mediante una API REST.
 
-**Diagrama de arquitectura:** 
+**Diagrama de arquitectura:**
 
 ![Diagrama de arquitectura de ChipeSoft](../diagramas/arquitectura.png)
 
-**Justificación:** Para entender cómo se reparte el trabajo dentro del sistema, esta es la función de cada capa:
+Para entender cómo se reparte el trabajo dentro del sistema, esta es la función de cada capa:
 
 | Capa | Qué contiene | Qué hace |
 |---|---|---|
@@ -28,6 +28,48 @@ layout: default
 | Negocio | Servicios `@Service` | Aplica las reglas de negocio (RN-01 a RN-13), coordina varias entidades y define las transacciones. |
 | Acceso a datos | Repositorios Spring Data JPA | Guarda y consulta las entidades en PostgreSQL. No contiene lógica de negocio. |
 | Modelo de dominio | Entidades JPA | Representan los datos del negocio y los cálculos que dependen de un solo objeto (subtotal, monto a rendir, efectivo esperado). Las usan las tres capas del servidor. |
+
+**Estructura de paquetes del backend** (carpeta `src/`):
+
+```
+src/main/java/py/chipesoft/
+├─ controlador/   → controladores REST
+├─ dto/           → objetos de entrada y salida de la API
+├─ servicio/      → servicios de negocio y estrategias de pago
+├─ repositorio/   → interfaces Spring Data JPA
+├─ modelo/        → entidades y enumeraciones
+├─ seguridad/     → configuración de Spring Security
+└─ excepcion/     → ReglaNegocioException y manejador global de errores
+src/main/resources/
+├─ static/        → frontend (HTML, CSS, JS)
+└─ db/migration/  → scripts Flyway del esquema
+```
+
+**Decisiones de seguridad:** para que cada empleado vea solo lo que le corresponde, el acceso se controla con sesión HTTP (cookie `HttpOnly`) y Spring Security. Cada ruta de la API exige el rol que corresponde (RF-01), las contraseñas se guardan con BCrypt (RNF-03) y las peticiones que cambian datos llevan protección CSRF.
+
+**Justificación:**
+
+ChipeSoft va a funcionar en un solo local, con tres personas usándolo a la vez como máximo: quien atiende el mostrador, el maestro chipero en la cocina y la dueña cuando quiere revisar sus ingresos. No necesita repartirse entre varios servidores ni atender a miles de clientes. Lo que sí necesita es cuidar muy bien el dinero y el stock, porque los descuadres de caja y el desorden en las existencias son justamente los problemas que dieron origen al proyecto. Por eso se buscó un estilo que fuera sencillo de construir y de mantener para un equipo de cinco estudiantes, pero que no deje que una pantalla se salte las reglas del negocio. La arquitectura en capas sobre un esquema cliente-servidor cumple con las dos cosas, y se eligió por los siguientes motivos:
+
+1. **Protege las reglas del negocio.** Al reunirlas todas en la capa de negocio, ninguna pantalla puede saltárselas: no hay forma de vender con la caja cerrada ni de dejar el stock en negativo, sin importar desde dónde se pida la operación. Es el mismo papel que hoy cumple `reglas.js` en el prototipo, que en el sistema real pasa a ser la capa de servicios.
+2. **Cuida el dinero y el stock.** Una venta, el descuento de las chipas y el ingreso a la caja se guardan juntos o no se guardan (RNF-08). Así se evita el caso que más preocupa al negocio: una venta anotada cuyo stock no bajó, o al revés.
+3. **Reduce el riesgo técnico más importante del proyecto.** En la Conceptualización se identificó la dificultad de integrar el Frontend (JavaScript) con el Backend (Java). Con la API REST como único punto de contacto entre ambos, cada integrante puede avanzar en su parte sin esperar a los demás, y el acuerdo entre las dos queda escrito en la sección 2.2.
+4. **Permite que todos los equipos vean la misma información.** El prototipo guarda sus datos en el navegador de una sola PC, pero en la chipería real lo que registra el cajero tiene que reflejarse en la pantalla del maestro chipero. Por eso los datos viven en un servidor con una base de datos común, y los equipos del local son solo clientes que se conectan a él.
+5. **Es fácil de instalar y de operar.** Al servir el frontend desde la misma aplicación, todo el sistema se entrega como un único archivo `.jar` y no hay que configurar nada extra para que las pantallas hablen con el servidor. Eso importa en un negocio familiar que no cuenta con una persona dedicada a sistemas.
+6. **Es la opción más realista para este equipo y este plazo.** Java y Spring Boot son las tecnologías que el grupo ya conoce (viabilidad técnica de la Conceptualización). Un diseño en microservicios, en cambio, agregaría mucha complejidad sin ningún beneficio para un negocio con 3 usuarios simultáneos (RNF-01).
+
+Los requisitos no funcionales del Análisis también se tradujeron en decisiones concretas de diseño:
+
+| Requisito | Decisión de diseño |
+|---|---|
+| RNF-01 Rendimiento de la venta | Una sola petición `POST /api/ventas` hace todo el registro; índices en las claves foráneas y consultas por clave primaria. |
+| RNF-02 Reportes | Los totales se calculan en la base con `SUM` y `GROUP BY` sobre `venta(fecha_hora)` indexada, no en memoria. |
+| RNF-03 Contraseñas | Hash BCrypt en la columna `password_hash`. |
+| RNF-04 Trazabilidad | Cada operación guarda usuario y fecha/hora: `caja`, `horneada`, `salida_canastero` y `pedido` tienen `usuario_id`; la venta y el arqueo quedan ligados al usuario por su caja. |
+| RNF-05 y RNF-06 Usabilidad | Pantallas del prototipo: venta en 2 clics desde el inicio, botones grandes y mensajes de error claros. |
+| RNF-07 Disponibilidad | La aplicación y PostgreSQL corren como servicios del sistema operativo con reinicio automático. |
+| RNF-08 Integridad | `@Transactional` en `VentaService` y `CanasteroService`, más restricciones `CHECK` en la base. |
+| RNF-09 Costo cero | Todo el stack es de código abierto (sección 9). |
 
 ---
 

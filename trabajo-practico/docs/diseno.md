@@ -78,21 +78,161 @@ Los requisitos no funcionales del Análisis también se tradujeron en decisiones
 
 **Modelo entidad-relación / diagrama físico:**
 
-`[Insertar imagen: diagramas/modelo-er.png]`
+![Modelo entidad-relación de ChipeSoft](../diagramas/modelo-er.png)
+
+*Notación: pata de gallo. Una barra indica «uno», la pata indica «muchos» y el círculo indica «opcional».*
 
 **Diccionario de datos (tablas principales):**
 
-### Tabla: [nombre_tabla]
+Convenciones: los montos de dinero son `BIGINT` en guaraníes; las fechas con hora son `TIMESTAMP`; las enumeraciones se guardan como `VARCHAR` con una restricción `CHECK`; todas las claves primarias son autonuméricas (`GENERATED ALWAYS AS IDENTITY`).
+
+### Tabla: usuario
 
 | Campo | Tipo | Restricciones | Descripción |
 |---|---|---|---|
-| id | [tipo] | PK | [descripción] |
-| [campo2] | [tipo] | [ej. NOT NULL] | [descripción] |
-| [campo3] | [tipo] | [ej. FK → otra_tabla] | [descripción] |
+| id | BIGINT | PK | Identificador del usuario. |
+| nombre | VARCHAR(100) | NOT NULL | Nombre que se muestra en el sistema. |
+| username | VARCHAR(50) | NOT NULL, UNIQUE | Nombre de usuario para iniciar sesión. |
+| password_hash | VARCHAR(100) | NOT NULL | Contraseña con hash BCrypt (RNF-03). |
+| rol | VARCHAR(20) | NOT NULL, CHECK en (`CAJERO`, `PRODUCCION`, `DUENO`) | Rol que define los permisos (RF-01). |
+| activo | BOOLEAN | NOT NULL, DEFAULT TRUE | Permite dar de baja a un usuario sin borrar su historial. |
 
-*(Repetir para cada tabla principal.)*
+### Tabla: producto
 
-**Nivel de normalización alcanzado:** [ej. 3FN — breve justificación]
+| Campo | Tipo | Restricciones | Descripción |
+|---|---|---|---|
+| id | BIGINT | PK | Identificador del producto. |
+| nombre | VARCHAR(60) | NOT NULL, UNIQUE | Nombre del producto (chipa almidón, mbejú, etc.). |
+| precio | BIGINT | NOT NULL, CHECK precio > 0 | Precio unitario actual en Gs. |
+| stock | INTEGER | NOT NULL, DEFAULT 0, CHECK stock >= 0 | Unidades disponibles en el mostrador (RN-02). |
+| activo | BOOLEAN | NOT NULL, DEFAULT TRUE | Indica si el producto se ofrece actualmente. |
+
+### Tabla: caja
+
+| Campo | Tipo | Restricciones | Descripción |
+|---|---|---|---|
+| id | BIGINT | PK | Identificador del turno de caja. |
+| usuario_id | BIGINT | NOT NULL, FK → usuario | Cajero que abrió la caja. |
+| fecha_apertura | TIMESTAMP | NOT NULL | Fecha y hora de apertura (RNF-04). |
+| fecha_cierre | TIMESTAMP | NULL | Fecha y hora de cierre; nula mientras está abierta. |
+| monto_inicial | BIGINT | NOT NULL, CHECK monto_inicial >= 0 | Efectivo con el que arranca el turno. |
+| estado | VARCHAR(10) | NOT NULL, CHECK en (`ABIERTA`, `CERRADA`) | Estado de la caja. |
+
+Índice único parcial sobre `usuario_id` donde `estado = 'ABIERTA'`: garantiza que un Cajero no tenga dos cajas abiertas (RN-04).
+
+### Tabla: arqueo_caja
+
+| Campo | Tipo | Restricciones | Descripción |
+|---|---|---|---|
+| id | BIGINT | PK | Identificador del arqueo. |
+| caja_id | BIGINT | NOT NULL, UNIQUE, FK → caja | Caja que se cerró con este arqueo (una caja tiene un solo arqueo). |
+| fecha | TIMESTAMP | NOT NULL | Fecha y hora del arqueo. |
+| efectivo_esperado | BIGINT | NOT NULL | Efectivo que debía haber según el sistema (RN-09). |
+| efectivo_contado | BIGINT | NOT NULL | Efectivo que el Cajero contó. |
+| diferencia | BIGINT | NOT NULL | Contado menos esperado. |
+| observacion | VARCHAR(255) | NULL, CHECK (diferencia = 0 OR observacion IS NOT NULL) | Explicación obligatoria si hay diferencia (RN-09). |
+
+### Tabla: venta
+
+| Campo | Tipo | Restricciones | Descripción |
+|---|---|---|---|
+| id | BIGINT | PK | Número de venta. |
+| caja_id | BIGINT | NOT NULL, FK → caja | Caja abierta en la que se registró (RN-01). |
+| fecha_hora | TIMESTAMP | NOT NULL | Momento de la venta (RNF-04). |
+| total | BIGINT | NOT NULL, CHECK total > 0 | Total de la venta en Gs. |
+| forma_pago | VARCHAR(15) | NOT NULL, CHECK en (`EFECTIVO`, `TARJETA`, `TRANSFERENCIA`) | Forma de pago. |
+| monto_recibido | BIGINT | NULL, CHECK (forma_pago <> 'EFECTIVO' OR monto_recibido >= total) | Dinero entregado por el cliente; solo en efectivo (RN-03). |
+| vuelto | BIGINT | NULL | Vuelto entregado; solo en efectivo. |
+| referencia_pago | VARCHAR(50) | NULL | Número de comprobante en pagos con tarjeta o transferencia (CU-11). |
+
+### Tabla: detalle_venta
+
+| Campo | Tipo | Restricciones | Descripción |
+|---|---|---|---|
+| id | BIGINT | PK | Identificador de la línea. |
+| venta_id | BIGINT | NOT NULL, FK → venta | Venta a la que pertenece. |
+| producto_id | BIGINT | NOT NULL, FK → producto | Producto vendido. |
+| cantidad | INTEGER | NOT NULL, CHECK cantidad > 0 | Unidades vendidas. |
+| precio_unitario | BIGINT | NOT NULL | Precio del producto en el momento de la venta. |
+| subtotal | BIGINT | NOT NULL | Cantidad por precio unitario. |
+
+### Tabla: horneada
+
+| Campo | Tipo | Restricciones | Descripción |
+|---|---|---|---|
+| id | BIGINT | PK | Identificador de la horneada. |
+| producto_id | BIGINT | NOT NULL, FK → producto | Producto que salió del horno. |
+| usuario_id | BIGINT | NOT NULL, FK → usuario | Maestro Chipero que la registró (RNF-04). |
+| cantidad | INTEGER | NOT NULL, CHECK cantidad > 0 | Unidades producidas (RN-10). |
+| fecha_hora | TIMESTAMP | NOT NULL | Momento del registro. |
+
+### Tabla: canastero
+
+| Campo | Tipo | Restricciones | Descripción |
+|---|---|---|---|
+| id | BIGINT | PK | Identificador del canastero. |
+| nombre | VARCHAR(100) | NOT NULL | Nombre del vendedor ambulante. |
+| activo | BOOLEAN | NOT NULL, DEFAULT TRUE | Indica si sigue trabajando con la chipería. |
+
+### Tabla: salida_canastero
+
+| Campo | Tipo | Restricciones | Descripción |
+|---|---|---|---|
+| id | BIGINT | PK | Identificador de la salida. |
+| canastero_id | BIGINT | NOT NULL, FK → canastero | Canastero que se llevó los productos. |
+| usuario_id | BIGINT | NOT NULL, FK → usuario | Cajero que registró la salida (RNF-04). |
+| caja_id | BIGINT | NULL, FK → caja | Caja que recibió el dinero; se completa al rendir (RN-13). |
+| fecha_salida | TIMESTAMP | NOT NULL | Momento en que salió con los productos. |
+| estado | VARCHAR(10) | NOT NULL, CHECK en (`PENDIENTE`, `LIQUIDADA`) | Estado de la salida. |
+| fecha_rendicion | TIMESTAMP | NULL | Momento de la rendición. |
+| monto_a_rendir | BIGINT | NULL | Dinero que debía entregar (RN-07). |
+| monto_recibido | BIGINT | NULL | Dinero que efectivamente entregó. |
+| diferencia | BIGINT | NULL | Recibido menos monto a rendir. |
+| observacion | VARCHAR(255) | NULL | Explicación de la diferencia, si existe. |
+
+Índice único parcial sobre `canastero_id` donde `estado = 'PENDIENTE'`: un canastero no puede tener dos salidas sin rendir (RN-12).
+
+### Tabla: detalle_salida
+
+| Campo | Tipo | Restricciones | Descripción |
+|---|---|---|---|
+| id | BIGINT | PK | Identificador de la línea. |
+| salida_id | BIGINT | NOT NULL, FK → salida_canastero | Salida a la que pertenece. |
+| producto_id | BIGINT | NOT NULL, FK → producto | Producto entregado. |
+| cantidad_entregada | INTEGER | NOT NULL, CHECK cantidad_entregada > 0 | Unidades que se llevó. |
+| cantidad_devuelta | INTEGER | NOT NULL, DEFAULT 0, CHECK (cantidad_devuelta >= 0 AND cantidad_devuelta <= cantidad_entregada) | Unidades que devolvió (RN-08). |
+
+### Tabla: pedido
+
+| Campo | Tipo | Restricciones | Descripción |
+|---|---|---|---|
+| id | BIGINT | PK | Identificador del pedido. |
+| usuario_id | BIGINT | NOT NULL, FK → usuario | Cajero que lo registró (RNF-04). |
+| cliente | VARCHAR(100) | NOT NULL | Nombre del cliente. |
+| telefono | VARCHAR(30) | NULL | Teléfono de contacto. |
+| fecha_registro | DATE | NOT NULL | Fecha en que se tomó el pedido. |
+| fecha_entrega | DATE | NOT NULL, CHECK fecha_entrega >= fecha_registro | Fecha de entrega acordada (RN-06). |
+| total | BIGINT | NOT NULL, CHECK total > 0 | Total del pedido. |
+| sena | BIGINT | NOT NULL, CHECK (sena > 0 AND sena <= total) | Pago anticipado (RN-05). |
+| estado | VARCHAR(15) | NOT NULL, CHECK en (`CONFIRMADO`) | Estado del pedido. |
+
+### Tabla: detalle_pedido
+
+| Campo | Tipo | Restricciones | Descripción |
+|---|---|---|---|
+| id | BIGINT | PK | Identificador de la línea. |
+| pedido_id | BIGINT | NOT NULL, FK → pedido | Pedido al que pertenece. |
+| producto_id | BIGINT | NOT NULL, FK → producto | Producto solicitado. |
+| cantidad | INTEGER | NOT NULL, CHECK cantidad > 0 | Unidades pedidas. |
+| precio_unitario | BIGINT | NOT NULL | Precio acordado al registrar el pedido. |
+
+**Índices adicionales** (además de las claves primarias y los únicos indicados): `venta(caja_id)`, `venta(fecha_hora)`, `detalle_venta(venta_id)`, `horneada(fecha_hora)`, `salida_canastero(canastero_id, estado)` y `pedido(fecha_entrega)`. Cubren las consultas del Punto de Venta, del cierre de caja y de los reportes (RNF-01 y RNF-02).
+
+**Nivel de normalización alcanzado:** 3FN. Cada tabla tiene una clave primaria simple y todos sus campos dependen solo de ella: las líneas de venta, salida y pedido están en tablas aparte (1FN), no hay claves compuestas con dependencias parciales (2FN) y los datos de otras entidades se referencian por clave foránea en vez de copiarse (3FN). Por ejemplo, el cajero de una venta no se repite en `venta` porque se obtiene a través de su caja. El saldo pendiente de un pedido no se guarda porque se calcula como `total − sena`.
+
+Hay una excepción deliberada: `precio_unitario`, `subtotal`, `total`, `vuelto`, `monto_a_rendir` y `diferencia` se guardan aunque podrían calcularse. Son valores históricos: si mañana cambia el precio de un producto, las ventas y rendiciones ya cerradas deben conservar lo que realmente se cobró. Se controlan con restricciones `CHECK` y con la lógica de los servicios.
+
+El esquema se crea y versiona con scripts Flyway (`db/migration`), de modo que todos los integrantes trabajan con la misma estructura.
 
 ---
 

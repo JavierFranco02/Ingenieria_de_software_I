@@ -425,20 +425,41 @@ Requisitos orientativos del servidor: procesador de 2 núcleos o más, 4 GB de R
 ## 8. Plan de pruebas
 
 | Tipo de prueba | Alcance | Criterio de éxito |
+| Tipo de prueba | Alcance | Criterio de éxito |
 |---|---|---|
-| Pruebas unitarias | [ej. lógica de negocio en el backend] | [ej. cobertura mínima del 70%] |
-| Pruebas de integración | [ej. API ↔ base de datos] | [ej. todos los endpoints responden lo esperado] |
-| Pruebas de aceptación | [ej. flujos principales con el usuario real] | [ej. el usuario valida cada caso de uso principal] |
+| Pruebas unitarias | Lógica de negocio de las entidades y los servicios (cálculo de vuelto, monto a rendir, efectivo esperado, reglas RN-01 a RN-13), con los repositorios simulados | Cobertura mínima del 70 % en las capas de servicio y modelo; todas las pruebas pasan. |
+| Pruebas de integración | API ↔ base de datos: controladores, servicios y repositorios sobre una base PostgreSQL de prueba; incluye seguridad por rol | Todos los endpoints responden lo esperado (códigos 200, 201, 400, 401, 403 y 409 según el caso) y las restricciones de la base se hacen cumplir. |
+| Pruebas de aceptación | Flujos principales con el usuario real de la chipería: abrir caja, vender, registrar horneada, salida y rendición de un canastero, tomar un pedido, cerrar caja, ver reportes | La dueña y el personal validan cada caso de uso principal (CU-01 a CU-09) con su escenario real. |
+| Pruebas de rendimiento | Registro de ventas con 3 usuarios simultáneos y carga del panel de reportes con 12 meses de datos | El 95 % de las ventas se registra en 2 s o menos (RNF-01) y los reportes cargan en 5 s o menos (RNF-02). |
+| Pruebas de usabilidad | Un empleado sin experiencia, tras una capacitación de hasta 30 minutos | Registra una venta de 3 productos en 1 minuto o menos (RNF-05). |
+
+**Casos de prueba clave** (los que protegen el dinero y el stock):
+
+| ID | Caso | Regla | Resultado esperado |
+|---|---|---|---|
+| CP-01 | Registrar una venta con la caja cerrada | RN-01 | Se rechaza con 409; no cambia el stock. |
+| CP-02 | Vender más unidades que el stock | RN-02 | Se rechaza; el stock queda igual. |
+| CP-03 | Pago en efectivo con monto menor al total | RN-03 | Se rechaza y se pide un monto válido. |
+| CP-04 | Falla el guardado de la venta después de descontar el stock | RNF-08 | Se deshace todo: no queda venta y el stock vuelve a su valor anterior. |
+| CP-05 | Abrir una segunda caja con la misma persona | RN-04 | Se rechaza (también lo impide el índice único de la base). |
+| CP-06 | Pedido con seña mayor al total, o con fecha anterior a hoy | RN-05, RN-06 | Se rechaza. |
+| CP-07 | Rendición con devoluciones mayores a lo entregado | RN-08 | Se rechaza. |
+| CP-08 | Cierre de caja con diferencia y sin observación | RN-09 | Se rechaza hasta que se escriba la observación. |
+| CP-09 | Rendición con la caja cerrada | RN-13 | Se rechaza; el dinero no entra a ninguna caja. |
+| CP-10 | Cada rol intenta entrar a la ruta de otro rol | RF-01 | Responde 403 y no muestra datos. |
 
 ---
+
 
 ## 9. Stack tecnológico final
-
 | Componente | Tecnología confirmada | Justificación final |
 |---|---|---|
-| Lenguaje de programación | [tecnología] | [justificación] |
-| Framework | [tecnología] | [justificación] |
-| Base de datos | [tecnología] | [justificación] |
-| Otras herramientas | [ej. control de versiones, CI/CD, hosting] | [justificación] |
+| Lenguaje de programación | Java 21 (OpenJDK, por ejemplo Eclipse Temurin) en el backend; JavaScript en el frontend | Java ofrece estabilidad y tipado fuerte para cálculos de dinero; es de versión LTS y gratuito. JavaScript permite pantallas dinámicas, y gran parte ya está escrito en el prototipo. |
+| Framework | Spring Boot 3 (Web, Data JPA, Security, Validation) en el backend; Bootstrap 5 con estilos propios en el frontend | Spring Boot reduce la configuración del servidor, la seguridad y el acceso a la base. Bootstrap aporta una base adaptable, y los estilos propios mantienen la identidad visual del prototipo. |
+| Base de datos | PostgreSQL 16 | Motor relacional gratuito, con transacciones y restricciones `CHECK` e índices parciales que usa el diseño para proteger la información financiera. |
+| Acceso a datos y migraciones | Hibernate (JPA) y Flyway | Hibernate evita escribir SQL repetitivo; Flyway versiona el esquema para que el equipo comparta la misma estructura. |
+| Seguridad | Spring Security con BCrypt | Control de roles y hash de contraseñas ya resueltos y probados (RF-01, RNF-03). |
+| Pruebas | JUnit 5, Mockito, Spring Boot Test (MockMvc) y Postman | Cubren las pruebas unitarias, de integración y las manuales de la API. |
+| Otras herramientas | Maven (construcción), Git y GitHub (control de versiones con el flujo de `CONTRIBUTING.md`), GitHub Actions (compila y ejecuta las pruebas en cada Pull Request) | Todo es gratuito y ya forma parte del trabajo del grupo; la integración continua detecta errores antes de llegar a `main`. |
+| Despliegue | Servidor local de la chipería (Windows o Linux) | Funciona aunque falle internet, que es lo que más importa en el mostrador; no tiene costo mensual. |
 
----
